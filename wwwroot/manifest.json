@@ -1,0 +1,18 @@
+{
+  "name": "MTC Chennai Commute Alert",
+  "short_name": "CommuteAlert",
+  "description": "Get real-time alerts when your Chennai MTC bus is approaching your stop.",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#0d0e12",
+  "theme_color": "#1e2230",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/3448/3448339.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ]
+}
