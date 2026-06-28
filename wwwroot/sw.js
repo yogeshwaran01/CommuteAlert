@@ -81,8 +81,23 @@ self.addEventListener('push', (event) => {
       renotify: true
     };
 
+    const showNotificationPromise = self.registration.showNotification(title, options);
+    
+    // Broadcast notification content to active browser clients/tabs for in-app alert rendering
+    const broadcastPromise = self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({
+            type: 'BUS_ALERT',
+            title: title,
+            body: options.body,
+            url: options.data.url
+          });
+        });
+      });
+
     event.waitUntil(
-      self.registration.showNotification(title, options)
+      Promise.all([showNotificationPromise, broadcastPromise])
     );
   } catch (err) {
     console.error('Error rendering push notification: ', err);

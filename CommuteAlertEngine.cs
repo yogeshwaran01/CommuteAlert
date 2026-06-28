@@ -43,8 +43,8 @@ namespace CommuteAlert
                 await dbContext.Database.EnsureCreatedAsync(stoppingToken);
             }
 
-            // Run a periodic cycle every 60 seconds
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+            // Run a periodic cycle every 20 seconds for high-precision live tracking
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
 
             while (!stoppingToken.IsCancellationRequested && await timer.WaitForNextTickAsync(stoppingToken))
             {
@@ -88,9 +88,15 @@ namespace CommuteAlert
 
             var activeSubscriptions = new List<AlertSubscription>();
 
-            // Filter subscriptions whose commute windows overlap the current time
+            // Filter subscriptions whose commute windows overlap the current time (specific bus alerts bypass this check)
             foreach (var sub in allSubscriptions)
             {
+                if (sub.IsSingleUse)
+                {
+                    activeSubscriptions.Add(sub);
+                    continue;
+                }
+
                 if (TimeOnly.TryParse(sub.CommuteWindowStart, out var start) && 
                     TimeOnly.TryParse(sub.CommuteWindowEnd, out var end))
                 {
@@ -147,10 +153,21 @@ namespace CommuteAlert
                     int targetStopIdx = stops.FindIndex(s => s.StationId == sub.StopId);
                     if (targetStopIdx == -1) continue;
 
-                    // Fetch list of active vehicles running in this direction
-                    var vehicles = stops
-                        .Select(s => s.VehicleDetails)
-                        .FirstOrDefault(vList => vList != null && vList.Any()) ?? new List<VehicleDetail>();
+                    // Fetch list of active vehicles running in this direction by scanning all stops in sequence
+                    var vehicles = new List<VehicleDetail>();
+                    foreach (var stop in stops)
+                    {
+                        if (stop.VehicleDetails != null)
+                        {
+                            foreach (var v in stop.VehicleDetails)
+                            {
+                                if (!vehicles.Any(ev => ev.VehicleNumber == v.VehicleNumber))
+                                {
+                                    vehicles.Add(v);
+                                }
+                            }
+                        }
+                    }
 
                     // Create station ID index mapping for quick sequence distance calculation
                     var stationToIndex = new Dictionary<int, int>();
@@ -161,28 +178,62 @@ namespace CommuteAlert
 
                     foreach (var vehicle in vehicles)
                     {
+                        // 1. Specific Vehicle Filter: if configured for a specific plate number, skip other vehicles
+                        if (!string.IsNullOrEmpty(sub.VehicleNumber) && 
+                            !vehicle.VehicleNumber.Equals(sub.VehicleNumber, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
                         if (stationToIndex.TryGetValue(vehicle.CurrentLocationId, out int vehicleStopIdx))
                         {
-                            // Trigger check: is the vehicle approaching and within the stops threshold?
+                            // Trigger check: is the vehicle approaching the boarding stop?
                             if (vehicleStopIdx <= targetStopIdx)
                             {
                                 int stopsAway = targetStopIdx - vehicleStopIdx;
-                                if (stopsAway <= sub.StopsAwayThreshold)
+                                bool shouldTrigger = false;
+                                string notificationBody = string.Empty;
+                                int etaMinutes = stopsAway * 3; // Estimate 3 minutes per stop
+
+                                if (sub.TriggerType.Equals("Time", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    // Proximity Match! Check duplicate history to prevent spamming
-                                    bool alreadyNotified = await db.NotificationLogs.AnyAsync(l => 
-                                        l.SubscriptionId == sub.Id && 
-                                        l.VehicleNumber == vehicle.VehicleNumber, 
-                                        stoppingToken
-                                    );
+                                    int threshold = sub.MinutesThreshold ?? 10;
+                                    shouldTrigger = etaMinutes <= threshold;
+                                    notificationBody = $"⏰ Bus {sub.RouteNo} ({vehicle.VehicleNumber}) is approximately {etaMinutes} minutes away from {sub.StopName}.";
+                                }
+                                else // Stops-based
+                                {
+                                    shouldTrigger = stopsAway <= sub.StopsAwayThreshold;
+                                    if (stopsAway == 0)
+                                    {
+                                        notificationBody = $"🚌 Bus {sub.RouteNo} ({vehicle.VehicleNumber}) has reached your stop {sub.StopName}!";
+                                    }
+                                    else
+                                    {
+                                        notificationBody = $"🚌 Bus {sub.RouteNo} is now {stopsAway} stops away from {sub.StopName}. Leave now!";
+                                    }
+                                }
+
+                                if (shouldTrigger)
+                                {
+                                    // Check duplicate notification log to avoid duplicate pushes (only for recurring alerts)
+                                    bool alreadyNotified = false;
+                                    if (!sub.IsSingleUse)
+                                    {
+                                        alreadyNotified = await db.NotificationLogs.AnyAsync(l => 
+                                            l.SubscriptionId == sub.Id && 
+                                            l.VehicleNumber == vehicle.VehicleNumber, 
+                                            stoppingToken
+                                        );
+                                    }
 
                                     if (!alreadyNotified)
                                     {
                                         // Package and send native Web Push notification payload
                                         var alertPayload = new
                                         {
-                                            title = $"MTC Commute Alert: Route {sub.RouteNo}",
-                                            body = $"Bus {vehicle.VehicleNumber} ({vehicle.ServiceType}) is {stopsAway} stops away at {stops[vehicleStopIdx].StationName}.",
+                                            title = $"MTC Alert: Route {sub.RouteNo}",
+                                            body = notificationBody,
                                             url = $"/index.html?track={vehicle.VehicleId}",
                                             tag = $"alert-{sub.Id}",
                                             timestamp = DateTime.UtcNow
@@ -198,13 +249,21 @@ namespace CommuteAlert
                                             payloadJson
                                         );
 
-                                        // Log the notification record in DB
-                                        db.NotificationLogs.Add(new NotificationLog
+                                        if (sub.IsSingleUse)
                                         {
-                                            SubscriptionId = sub.Id,
-                                            VehicleNumber = vehicle.VehicleNumber,
-                                            NotifiedAt = DateTime.UtcNow
-                                        });
+                                            // Specific single-use alerts delete themselves after successful notification
+                                            db.Subscriptions.Remove(sub);
+                                        }
+                                        else
+                                        {
+                                            // Regular alerts are logged to prevent duplicate spamming
+                                            db.NotificationLogs.Add(new NotificationLog
+                                            {
+                                                SubscriptionId = sub.Id,
+                                                VehicleNumber = vehicle.VehicleNumber,
+                                                NotifiedAt = DateTime.UtcNow
+                                            });
+                                        }
 
                                         await db.SaveChangesAsync(stoppingToken);
                                     }

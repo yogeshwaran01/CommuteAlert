@@ -51,13 +51,14 @@ namespace CommuteAlert.Controllers
                 return BadRequest("Invalid subscription data.");
             }
 
-            // Remove existing alert config for the same route and stop for this user to avoid duplicates
+            // Remove existing alert config for the same route, stop, and vehicle for this user to avoid duplicates
             var existing = await _context.Subscriptions
                 .FirstOrDefaultAsync(s => 
                     s.UserId == subscription.UserId && 
                     s.RouteId == subscription.RouteId && 
                     s.StopId == subscription.StopId &&
-                    s.Direction == subscription.Direction
+                    s.Direction == subscription.Direction &&
+                    s.VehicleNumber == subscription.VehicleNumber
                 );
 
             if (existing != null)

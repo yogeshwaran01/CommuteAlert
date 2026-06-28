@@ -505,4 +505,18 @@ namespace CommuteAlert.Models
         [JsonPropertyName("Issuccess")]
         public bool IsSuccess { get; set; }
     }
+
+    /// <summary>
+    /// Represents an active vehicle's status DTO for UI visualization.
+    /// </summary>
+    public class ActiveVehicleDto
+    {
+        public int VehicleId { get; set; }
+        public string VehicleNumber { get; set; } = string.Empty;
+        public string ServiceType { get; set; } = string.Empty;
+        public string CurrentStopName { get; set; } = string.Empty;
+        public int CurrentStopId { get; set; }
+        public string Direction { get; set; } = string.Empty; // "Up" or "Down"
+        public int RouteId { get; set; }
+    }
 }

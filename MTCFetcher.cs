@@ -59,6 +59,20 @@ namespace CommuteAlert
         /// <param name="toStationId">The destination station identifier.</param>
         /// <returns>A list of fare details across different bus classes.</returns>
         Task<List<FareDetail>> GetFareFromRouteAsync(int fromStationId, int toStationId);
+
+        /// <summary>
+        /// Scrapes the public MTC portal to fetch stops sequence for a route code.
+        /// </summary>
+        /// <param name="routeNo">The route number (e.g. "21G").</param>
+        /// <returns>A list of stop names.</returns>
+        Task<List<string>> GetRouteStopsFromPortalAsync(string routeNo);
+
+        /// <summary>
+        /// Scrapes the public MTC portal to identify all routes passing through a stage.
+        /// </summary>
+        /// <param name="stageName">The stage name (e.g. "MANDAVELI").</param>
+        /// <returns>A list of route numbers.</returns>
+        Task<List<string>> GetRoutesPassingThroughStageAsync(string stageName);
     }
 
     /// <summary>
@@ -261,6 +275,121 @@ namespace CommuteAlert
                 Console.WriteLine($"Error in GetFareFromRouteAsync: {ex.Message}");
                 return new List<FareDetail>();
             }
+        }
+
+        /// <inheritdoc />
+        public async Task<List<string>> GetRouteStopsFromPortalAsync(string routeNo)
+        {
+            var stops = new List<string>();
+            try
+            {
+                var html = await _httpClient.GetStringAsync($"https://mtcbus.tn.gov.in/Home/routewiseinfo?selroute={Uri.EscapeDataString(routeNo)}");
+                
+                int ulStart = html.IndexOf("class=\"route\"");
+                if (ulStart == -1) return stops;
+                
+                int ulEnd = html.IndexOf("</ul>", ulStart);
+                if (ulEnd == -1) return stops;
+
+                string ulContent = html.Substring(ulStart, ulEnd - ulStart);
+
+                var matches = System.Text.RegularExpressions.Regex.Matches(ulContent, @"<li><span>\d+<\/span>\s*([^<]+)<\/li>");
+                foreach (System.Text.RegularExpressions.Match match in matches)
+                {
+                    if (match.Groups.Count > 1)
+                    {
+                        var stopName = match.Groups[1].Value.Trim();
+                        stopName = System.Net.WebUtility.HtmlDecode(stopName);
+                        stops.Add(stopName);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error scraping stops from portal for route {routeNo}: {ex.Message}");
+            }
+            return stops;
+        }
+
+        /// <inheritdoc />
+        public async Task<List<string>> GetRoutesPassingThroughStageAsync(string stageName)
+        {
+            var routes = new List<string>();
+            try
+            {
+                var getRequest = new HttpRequestMessage(HttpMethod.Get, "https://mtcbus.tn.gov.in/Home/stagewiseinfo");
+                var getResponse = await _httpClient.SendAsync(getRequest);
+                getResponse.EnsureSuccessStatusCode();
+
+                var html = await getResponse.Content.ReadAsStringAsync();
+                
+                var csrfMatch = System.Text.RegularExpressions.Regex.Match(html, @"name=""csrf_test_name""\s+value=""([^""]+)""");
+                if (!csrfMatch.Success) return routes;
+                var csrfToken = csrfMatch.Groups[1].Value;
+
+                string? cookieHeader = null;
+                if (getResponse.Headers.TryGetValues("Set-Cookie", out var cookieValues))
+                {
+                    cookieHeader = string.Join("; ", cookieValues.Select(c => c.Split(';')[0]));
+                }
+
+                var postRequest = new HttpRequestMessage(HttpMethod.Post, "https://mtcbus.tn.gov.in/Home/stagewiseinfo");
+                if (!string.IsNullOrEmpty(cookieHeader))
+                {
+                    postRequest.Headers.Add("Cookie", cookieHeader);
+                }
+
+                var postData = new List<KeyValuePair<string, string>>
+                {
+                    new KeyValuePair<string, string>("csrf_test_name", csrfToken),
+                    new KeyValuePair<string, string>("swselfrom", stageName),
+                    new KeyValuePair<string, string>("submit", "Search")
+                };
+
+                postRequest.Content = new FormUrlEncodedContent(postData);
+
+                var postResponse = await _httpClient.SendAsync(postRequest);
+                postResponse.EnsureSuccessStatusCode();
+
+                var postHtml = await postResponse.Content.ReadAsStringAsync();
+
+                // Match URLs in the page
+                var matches = System.Text.RegularExpressions.Regex.Matches(postHtml, @"href=""[^""]*routewiseinfo\?selroute=([^""&]+)""");
+                foreach (System.Text.RegularExpressions.Match match in matches)
+                {
+                    if (match.Groups.Count > 1)
+                    {
+                        var route = match.Groups[1].Value.Trim();
+                        route = System.Net.WebUtility.UrlDecode(route);
+                        if (!routes.Contains(route))
+                        {
+                            routes.Add(route);
+                        }
+                    }
+                }
+
+                if (!routes.Any())
+                {
+                    int foundStart = postHtml.IndexOf("Found Routes :");
+                    if (foundStart != -1)
+                    {
+                        var routeMatches = System.Text.RegularExpressions.Regex.Matches(postHtml.Substring(foundStart), @"<li>\s*([^<]+)\s*<\/li>");
+                        foreach (System.Text.RegularExpressions.Match match in routeMatches)
+                        {
+                            var r = match.Groups[1].Value.Trim();
+                            if (r.Length > 0 && r.Length < 15 && !routes.Contains(r))
+                            {
+                                routes.Add(r);
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error scraping stage routes for {stageName}: {ex.Message}");
+            }
+            return routes;
         }
     }
 }

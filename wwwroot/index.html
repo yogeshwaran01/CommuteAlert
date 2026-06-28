@@ -73,6 +73,15 @@
           <button id="tab-up" class="tab-btn">Towards Terminal B</button>
         </div>
 
+        <!-- Live Vehicles section -->
+        <div class="live-vehicles-header">
+          <h3>Live Active Buses</h3>
+          <span id="live-vehicles-count" class="live-indicator-badge">0 Running</span>
+        </div>
+        <div id="live-vehicles-list" class="live-vehicles-scroll-container">
+          <div class="empty-state">No live buses tracked.</div>
+        </div>
+
         <!-- Stops Sequence lists -->
         <div class="stops-scroll-container">
           <div id="stops-list" class="stops-timeline"></div>
@@ -144,12 +153,108 @@
         </button>
       </section>
 
+      <!-- Live Tracking Overlay Page -->
+      <section id="tracker-section" class="card hidden">
+        <div class="tracker-header">
+          <button id="btn-tracker-back" class="btn-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+          </button>
+          <h2 style="margin: 0; font-size: 16px;">Live Vehicle Tracker</h2>
+          <span id="tracker-live-indicator" class="live-indicator-badge pulse-effect" style="margin-left: auto; background: rgba(52, 211, 153, 0.15); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.3); padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600;">Live</span>
+        </div>
+
+        <div class="tracker-bus-info">
+          <div class="bus-meta-large">
+            <div class="bus-plate-lg" id="tracker-plate">Loading...</div>
+            <div class="bus-route-badge" id="tracker-route">Route</div>
+          </div>
+          <div class="tracker-stats-grid">
+            <div class="stat-card">
+              <span class="stat-label">Last Ping</span>
+              <span class="stat-value" id="tracker-last-ping">-</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Current Location</span>
+              <span class="stat-value" id="tracker-current-stop">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tracker-timeline-container">
+          <h3>Trip Progress</h3>
+          <div id="tracker-timeline" class="tracker-timeline">
+            <!-- Dynamically populated with stops list progress -->
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- Footer -->
     <footer class="app-footer text-center">
       <p>&copy; 2026 MTC CommuteAlert SaaS. Powered by WebPush VAPID.</p>
     </footer>
+  </div>
+
+  <!-- Specific Bus Alert Modal Dialog -->
+  <div id="alert-modal" class="modal-overlay hidden">
+    <div class="modal-content glass">
+      <div class="modal-header">
+        <h3>Configure Specific Alarm</h3>
+        <button id="modal-close" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="bus-meta-row">
+          <span class="bus-plate" id="modal-bus-plate">TN-01-AN-1234</span>
+          <span class="bus-type" id="modal-bus-type">Deluxe</span>
+          <span class="bus-direction" id="modal-bus-direction">Towards Destination</span>
+        </div>
+        <p class="modal-subtitle">Currently at: <strong id="modal-bus-current-location">Stop Name</strong></p>
+        
+        <div class="form-group">
+          <label class="form-label" for="modal-boarding-stop">Your Boarding Stop:</label>
+          <select id="modal-boarding-stop" class="form-select">
+            <!-- Dynamically populated with stops in route direction -->
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Notification Trigger Type:</label>
+          <div class="trigger-type-switcher">
+            <button id="trigger-tab-stops" class="tab-btn active">Stop-Based</button>
+            <button id="trigger-tab-time" class="tab-btn">Time-Based</button>
+          </div>
+        </div>
+
+        <!-- Stops Away threshold (Stops) -->
+        <div id="modal-stops-threshold-group" class="form-group">
+          <label class="form-label" for="modal-stops-away">
+            <span>Notify me when:</span>
+          </label>
+          <select id="modal-stops-away" class="form-select">
+            <option value="2">2 stops before boarding stop</option>
+            <option value="1">1 stop before boarding stop</option>
+            <option value="0">When bus reaches boarding stop</option>
+          </select>
+        </div>
+
+        <!-- Time threshold (Time) -->
+        <div id="modal-time-threshold-group" class="form-group hidden">
+          <label class="form-label" for="modal-time-away">
+            <span>Notify me when:</span>
+          </label>
+          <select id="modal-time-away" class="form-select">
+            <option value="15">15 minutes before arrival</option>
+            <option value="10">10 minutes before arrival</option>
+            <option value="5">5 minutes before arrival</option>
+          </select>
+        </div>
+
+        <button id="btn-modal-submit" class="btn btn-primary w-100" style="margin-top: 20px;">
+          Create Specific Alarm
+        </button>
+      </div>
+    </div>
   </div>
 
   <script src="/app.js"></script>

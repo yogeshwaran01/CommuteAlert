@@ -5,6 +5,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AddMemoryCache();
 
 // Register SQLite Database context
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=commutealert.db";

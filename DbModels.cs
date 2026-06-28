@@ -107,6 +107,35 @@ namespace CommuteAlert.Models
         /// </summary>
         [Required]
         public string PushAuth { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the specific vehicle ID to track (null for any bus on the route).
+        /// </summary>
+        public int? VehicleId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the registration number of the specific vehicle to track.
+        /// </summary>
+        [MaxLength(50)]
+        public string? VehicleNumber { get; set; }
+
+        /// <summary>
+        /// Gets or sets the trigger type: "Stops" or "Time".
+        /// </summary>
+        [Required]
+        [MaxLength(20)]
+        public string TriggerType { get; set; } = "Stops";
+
+        /// <summary>
+        /// Gets or sets the threshold in minutes for time-based alerts (null for stops-based).
+        /// </summary>
+        public int? MinutesThreshold { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether this alert is for a specific bus run and should be deleted after firing.
+        /// </summary>
+        [Required]
+        public bool IsSingleUse { get; set; } = false;
     }
 
     /// <summary>
